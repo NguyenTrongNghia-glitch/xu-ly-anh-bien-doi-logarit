@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biến đổi logarit – Xử lý ảnh</title>
+<style>
+:root{--bg:#f2f4f8;--panel:#fff;--ink:#1c2233;--mute:#5d6678;--line:#d6dbe5;--a:#2f5bea;--b:#d9790f;--rad:6px;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#12151c;--panel:#1b2029;--ink:#e8ebf2;--mute:#9aa3b5;--line:#2c3340;--a:#7b9bff;--b:#f0a04b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header{padding:20px 24px 4px}
+h1{margin:0;font-size:24px;font-weight:600;letter-spacing:-.01em}
+.f{margin:2px 0 0;color:var(--mute);font-family:Cambria,Georgia,serif;font-style:italic}
+main{display:grid;grid-template-columns:290px 1fr;gap:20px;padding:16px 24px 32px;align-items:start}
+aside{display:grid;gap:12px;position:sticky;top:12px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:var(--rad);padding:12px 14px;margin:0;display:grid;gap:8px}
+legend{padding:0 4px;color:var(--mute);font-size:13px}
+label{cursor:pointer}
+.hint{margin:0;font-size:13px;color:var(--mute)}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:var(--rad);padding:8px 12px;text-align:center;cursor:pointer}
+.btn,#save{background:var(--a);border-color:var(--a);color:#fff}
+@media (prefers-color-scheme:dark){.btn,#save{color:#0b1020}}
+button:hover,.btn:hover{filter:brightness(1.08)}
+:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+input[type=range]{width:100%}
+output{font-weight:600;font-variant-numeric:tabular-nums}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--rad);padding:10px;display:grid;gap:6px;min-width:0}
+figure canvas{width:100%;height:auto;display:block}
+.chart canvas{height:200px}
+figcaption{font-size:14px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;margin:12px 0;background:var(--panel);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+th,td{padding:7px 12px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mute);font-size:13px}
+tr:last-child td{border-bottom:0}
+.charts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.cmp{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.leg{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}
+h2{font-size:17px;font-weight:600;margin:28px 0 10px}
+@media (max-width:1000px){main{grid-template-columns:1fr}aside{position:static}.charts{grid-template-columns:1fr}.cmp{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.pair{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Biến đổi logarit</h1>
+  <p class="f">s = c · log(1 + r) &nbsp;·&nbsp; log ngược: s = exp(r / c) − 1</p>
+</header>
+<main>
+<aside>
+  <div class="box">
+    <label class="btn" for="file">Chọn ảnh…</label>
+    <input id="file" type="file" accept="image/*" hidden>
+    <button id="demo" type="button">Dùng ảnh mẫu thiếu sáng</button>
+    <p class="hint">Có thể kéo ảnh thả vào trang. Ảnh lớn hơn 1600 px được thu nhỏ để xử lý nhanh.</p>
+  </div>
+  <fieldset class="box">
+    <legend>Phép biến đổi</legend>
+    <label><input type="radio" name="m" value="log" checked> Log (làm rõ vùng tối)</label>
+    <label><input type="radio" name="m" value="inv"> Log ngược (làm rõ vùng sáng)</label>
+  </fieldset>
+  <div class="box">
+    <label><input id="auto" type="checkbox" checked> Tự tính c</label>
+    <label for="c">Hằng số c = <output id="cv">–</output></label>
+    <input id="c" type="range" min="1" max="150" step="0.1" value="40" disabled>
+    <p class="hint">Tự tính: c = 255 / log(1 + mức xám lớn nhất) để ảnh ra phủ đủ 0–255. Log ngược dùng c = 255 / log(256).</p>
+  </div>
+  <button id="save" type="button">Tải ảnh kết quả (PNG)</button>
+</aside>
+<section>
+  <div class="pair">
+    <figure><canvas id="a"></canvas><figcaption>Ảnh gốc</figcaption></figure>
+    <figure><canvas id="b"></canvas><figcaption id="cap">Sau biến đổi</figcaption></figure>
+  </div>
+  <table>
+    <thead><tr><th>Ảnh xám</th><th>min</th><th>max</th><th>mean</th><th>std</th></tr></thead>
+    <tbody id="stats"></tbody>
+  </table>
+  <div class="charts">
+    <figure class="chart"><canvas id="k0"></canvas><figcaption>Đường cong biến đổi (r → s)</figcaption></figure>
+    <figure class="chart"><canvas id="k1"></canvas><figcaption>Histogram ảnh gốc</figcaption></figure>
+    <figure class="chart"><canvas id="k2"></canvas><figcaption>Histogram sau biến đổi</figcaption></figure>
+  </div>
+
+  <h2>So sánh các giá trị c</h2>
+  <div class="cmp">
+    <figure><canvas id="m0"></canvas><figcaption>Ảnh gốc</figcaption></figure>
+    <figure><canvas id="m1"></canvas><figcaption>c = 20.0</figcaption></figure>
+    <figure><canvas id="m2"></canvas><figcaption>c = 35.0</figcaption></figure>
+    <figure><canvas id="m3"></canvas><figcaption>c = 60.0</figcaption></figure>
+  </div>
+
+  <h2>Đường cong biến đổi logarit</h2>
+  <figure>
+    <canvas id="k3" style="height:320px"></canvas>
+    <figcaption class="leg">
+      <span style="color:var(--mute)">┅ Đồng nhất (s = r)</span>
+      <span style="color:#4c9f70">━ Log, c = 20</span>
+      <span style="color:#8f6bd1">━ Log, c = 35</span>
+      <span style="color:var(--b)">━ Log, c = 46.0 (tự động)</span>
+      <span style="color:#d0475a">━ Log ngược, c = 46</span>
+    </figcaption>
+  </figure>
+
+  <h2>Log và log ngược</h2>
+  <div class="charts">
+    <figure><canvas id="i0"></canvas><figcaption>Ảnh xám gốc</figcaption></figure>
+    <figure><canvas id="i1"></canvas><figcaption>Log</figcaption></figure>
+    <figure><canvas id="i2"></canvas><figcaption>Log ngược của ảnh đã log</figcaption></figure>
+  </div>
+
+  <h2>Phổ Fourier</h2>
+  <div class="charts">
+    <figure><canvas id="f0"></canvas><figcaption id="f0c">Ảnh xám (thu về 256 × 256)</figcaption></figure>
+    <figure><canvas id="f1"></canvas><figcaption>Phổ Fourier thô (chỉ thấy 1 điểm sáng)</figcaption></figure>
+    <figure><canvas id="f2"></canvas><figcaption>Phổ Fourier sau biến đổi log</figcaption></figure>
+  </div>
+  <p class="hint" id="fst"></p>
+</section>
+</main>
+<script>
+const $ = i => document.getElementById(i);
+const css = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+const A = $('a'), B = $('b');
+let src = null, st = null, isSample = false;
+
+// Ảnh mẫu thiếu sáng (vẽ lại giống make_dark_sample trong log_transform.py)
+function sample() {
+  const w = 520, h = 360, c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, w, h);
+  gr.addColorStop(0, 'rgb(6,6,6)'); gr.addColorStop(1, 'rgb(28,28,28)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  const col = (r, gg, b, k) => `rgb(${r * k | 0},${gg * k | 0},${b * k | 0})`;
+  g.fillStyle = col(200, 90, 60, .35); g.beginPath(); g.arc(120, 130, 70, 0, 7); g.fill();
+  g.fillStyle = col(90, 180, 70, .30); g.fillRect(250, 70, 170, 130);
+  g.fillStyle = col(60, 120, 200, .28); g.beginPath(); g.ellipse(200, 270, 120, 45, 0, 0, 7); g.fill();
+  g.strokeStyle = col(200, 200, 200, .25); g.lineWidth = 6; g.beginPath(); g.moveTo(20, 330); g.lineTo(500, 40); g.stroke();
+  g.fillStyle = col(220, 220, 220, .22); g.font = 'bold 38px sans-serif'; g.fillText('XU LY ANH', 260, 320);
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(470, 300, 10, 0, 7); g.fill();
+  const im = g.getImageData(0, 0, w, h), d = im.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - .5) * 5; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  g.putImageData(im, 0, 0);
+  return c;
+}
+
+function setImage(el, fromSample) {
+  isSample = !!fromSample;
+  const w0 = el.naturalWidth || el.width, h0 = el.naturalHeight || el.height;
+  const k = Math.min(1, 1600 / Math.max(w0, h0)), w = Math.round(w0 * k), h = Math.round(h0 * k);
+  A.width = w; A.height = h;
+  const g = A.getContext('2d');
+  g.drawImage(el, 0, 0, w, h);
+  src = g.getImageData(0, 0, w, h);
+  run();
+  extras();
+}
+
+function openFile(f) {
+  const im = new Image(), u = URL.createObjectURL(f);
+  im.onload = () => { setImage(im); URL.revokeObjectURL(u); };
+  im.onerror = () => alert('Không đọc được tệp này. Hãy chọn ảnh PNG, JPG hoặc WEBP.');
+  im.src = u;
+}
+
+// Thống kê trên ảnh xám (giống cv2.COLOR_BGR2GRAY)
+function analyze(d) {
+  const hist = new Array(64).fill(0);
+  let mn = 255, mx = 0, s = 0, s2 = 0, n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = Math.round(.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]);
+    if (v < mn) mn = v; if (v > mx) mx = v;
+    s += v; s2 += v * v;
+    hist[Math.min(63, v * 64 / 255 | 0)]++;
+  }
+  const mean = s / n;
+  return { mn, mx, mean, std: Math.sqrt(Math.max(0, s2 / n - mean * mean)), hist };
+}
+
+function run() {
+  if (!src) return;
+  const d = src.data, inv = document.querySelector('input[name=m]:checked').value === 'inv';
+  let vmax = 0;
+  for (let i = 0; i < d.length; i += 4) vmax = Math.max(vmax, d[i], d[i + 1], d[i + 2]);
+  const auto = $('auto').checked;
+  const c = auto ? (inv ? 255 / Math.log(256) : 255 / Math.log(1 + Math.max(vmax, 1))) : +$('c').value;
+  if (auto) $('c').value = c;
+  $('cv').textContent = c.toFixed(2);
+
+  const lut = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) {
+    const s = inv ? Math.expm1(v / c) : c * Math.log1p(v);
+    lut[v] = Math.floor(Math.min(255, Math.max(0, s)));
+  }
+  // Ảnh màu: chỉ đổi kênh V (độ sáng) của HSV, giữ nguyên màu sắc
+  const out = new ImageData(src.width, src.height), o = out.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = Math.max(d[i], d[i + 1], d[i + 2]), k = v ? lut[v] / v : 0;
+    o[i] = d[i] * k; o[i + 1] = d[i + 1] * k; o[i + 2] = d[i + 2] * k; o[i + 3] = 255;
+  }
+  B.width = src.width; B.height = src.height;
+  B.getContext('2d').putImageData(out, 0, 0);
+
+  const s1 = analyze(d), s2 = analyze(o);
+  $('cap').textContent = (inv ? 'Sau log ngược' : 'Sau biến đổi log') + ' (c = ' + c.toFixed(2) + ')';
+  const row = (t, s) => `<tr><td>${t}</td><td>${s.mn}</td><td>${s.mx}</td><td>${s.mean.toFixed(2)}</td><td>${s.std.toFixed(2)}</td></tr>`;
+  $('stats').innerHTML = row('Ảnh gốc', s1) + row('Sau biến đổi', s2);
+  st = { lut, h1: s1.hist, h2: s2.hist };
+  draw();
+}
+
+// Vẽ biểu đồ bằng canvas
+function frame(cv, fn) {
+  const r = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * r; cv.height = H * r;
+  const g = cv.getContext('2d');
+  g.setTransform(r, 0, 0, r, 0, 0);
+  const L = 34, T = 8, pw = W - L - 10, ph = H - T - 22;
+  g.font = '11px "Segoe UI",system-ui,sans-serif';
+  g.fillStyle = css('--mute'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.strokeRect(L + .5, T + .5, pw, ph);
+  [0, 128, 255].forEach(v => {
+    g.textAlign = 'center'; g.fillText(v, L + pw * v / 255, T + ph + 15);
+  });
+  fn(g, L, T, pw, ph);
+}
+
+function draw() {
+  curves();
+  if (!st) return;
+  frame($('k0'), (g, L, T, pw, ph) => {
+    g.textAlign = 'right';
+    [0, 128, 255].forEach(v => g.fillText(v, L - 5, T + ph - ph * v / 255 + 4));
+    g.setLineDash([4, 4]); g.beginPath(); g.moveTo(L, T + ph); g.lineTo(L + pw, T); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = css('--b'); g.lineWidth = 2.5; g.beginPath();
+    for (let r = 0; r < 256; r++) {
+      const x = L + pw * r / 255, y = T + ph - ph * st.lut[r] / 255;
+      r ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
+  });
+  const bars = (cv, h, color) => frame(cv, (g, L, T, pw, ph) => {
+    const m = Math.max(...h), bw = pw / 64;
+    g.fillStyle = color;
+    h.forEach((n, i) => { const bh = ph * n / m; g.fillRect(L + i * bw + .5, T + ph - bh, Math.max(1, bw - 1), bh); });
+  });
+  bars($('k1'), st.h1, css('--a'));
+  bars($('k2'), st.h2, css('--b'));
+}
+
+// So sánh nhiều giá trị c (ảnh màu: chỉ đổi kênh V)
+function logImage(c) {
+  const d = src.data, lut = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) lut[v] = Math.floor(Math.min(255, c * Math.log1p(v)));
+  const out = new ImageData(src.width, src.height), o = out.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = Math.max(d[i], d[i + 1], d[i + 2]), k = v ? lut[v] / v : 0;
+    o[i] = d[i] * k; o[i + 1] = d[i + 1] * k; o[i + 2] = d[i + 2] * k; o[i + 3] = 255;
+  }
+  return out;
+}
+
+// FFT 1 chiều (Cooley–Tukey, độ dài là lũy thừa của 2), tính tại chỗ
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), half = len / 2;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < half; k++) {
+        const u = i + k, v = u + half;
+        const tr = re[v] * cr - im[v] * ci, ti = re[v] * ci + im[v] * cr;
+        re[v] = re[u] - tr; im[v] = im[u] - ti; re[u] += tr; im[u] += ti;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
+
+// Phổ Fourier: thô (gần như đen) và sau log (thấy rõ cấu trúc)
+function spectrum() {
+  const N = 256, t = document.createElement('canvas');
+  t.width = t.height = N;
+  const tg = t.getContext('2d');
+  tg.drawImage(A, 0, 0, N, N);
+  const px = tg.getImageData(0, 0, N, N).data;
+  const re = new Float64Array(N * N), im = new Float64Array(N * N), gray = new Uint8Array(N * N);
+  const tex = isSample ? textureGray(N) : null;
+  $('f0c').textContent = isSample ? 'Ảnh texture mẫu (giống bản Python)' : 'Ảnh xám (thu về 256 × 256)';
+  for (let i = 0; i < N * N; i++) {
+    gray[i] = tex ? tex[i] : Math.round(.299 * px[4 * i] + .587 * px[4 * i + 1] + .114 * px[4 * i + 2]);
+    re[i] = gray[i];
+  }
+  const rr = new Float64Array(N), ri = new Float64Array(N);
+  for (let y = 0; y < N; y++) {              // theo hàng
+    for (let x = 0; x < N; x++) { rr[x] = re[y * N + x]; ri[x] = im[y * N + x]; }
+    fft(rr, ri);
+    for (let x = 0; x < N; x++) { re[y * N + x] = rr[x]; im[y * N + x] = ri[x]; }
+  }
+  for (let x = 0; x < N; x++) {              // theo cột
+    for (let y = 0; y < N; y++) { rr[y] = re[y * N + x]; ri[y] = im[y * N + x]; }
+    fft(rr, ri);
+    for (let y = 0; y < N; y++) { re[y * N + x] = rr[y]; im[y * N + x] = ri[y]; }
+  }
+  const mag = new Float64Array(N * N), lg = new Float64Array(N * N), h = N / 2;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const j = ((y + h) % N) * N + (x + h) % N, m = Math.hypot(re[y * N + x], im[y * N + x]);
+    mag[j] = m; lg[j] = Math.log1p(m);       // fftshift: đưa tần số 0 về tâm
+  }
+  const norm = a => {
+    let mn = Infinity, mx = -Infinity;
+    for (const v of a) { if (v < mn) mn = v; if (v > mx) mx = v; }
+    const u = new Uint8Array(a.length);
+    for (let i = 0; i < a.length; i++) u[i] = Math.round((a[i] - mn) / (mx - mn || 1) * 255);
+    return u;
+  };
+  const show = (id, u) => {
+    const cv = $(id), img = new ImageData(N, N);
+    cv.width = cv.height = N;
+    for (let i = 0; i < u.length; i++) { img.data[4 * i] = img.data[4 * i + 1] = img.data[4 * i + 2] = u[i]; img.data[4 * i + 3] = 255; }
+    cv.getContext('2d').putImageData(img, 0, 0);
+    return analyze(img.data);
+  };
+  show('f0', gray);
+  const s1 = show('f1', norm(mag)), s2 = show('f2', norm(lg));
+  const f = s => `min ${s.mn}, max ${s.mx}, mean ${s.mean.toFixed(2)}, std ${s.std.toFixed(2)}`;
+  $('fst').textContent = `Phổ thô: ${f(s1)}. Sau log: ${f(s2)}.`;
+}
+
+// Ảnh texture: cấu trúc tuần hoàn để phổ Fourier có đỉnh rất lớn ở tâm (make_texture_sample)
+function textureGray(N) {
+  const u = new Uint8Array(N * N), c = N / 2;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let v = 128 + 60 * Math.sin(2 * Math.PI * x / 16) + 40 * Math.sin(2 * Math.PI * y / 32);
+    if ((x - c) ** 2 + (y - c) ** 2 <= 1600) v = 220;
+    if (x >= 30 && x <= 90 && y >= 30 && y <= 90) v = 30;
+    u[y * N + x] = Math.floor(Math.min(255, Math.max(0, v)));
+  }
+  return u;
+}
+
+// Các đường cong chuẩn: đồng nhất, log c = 20, 35, tự động và log ngược
+function curves() {
+  const c0 = 255 / Math.log(256);
+  const items = [
+    [css('--mute'), r => r, 1.5, [4, 4]],
+    ['#4c9f70', r => 20 * Math.log1p(r), 2, []],
+    ['#8f6bd1', r => 35 * Math.log1p(r), 2, []],
+    [css('--b'), r => c0 * Math.log1p(r), 3.5, []],
+    ['#d0475a', r => Math.expm1(r / c0), 2, []]
+  ];
+  frame($('k3'), (g, L, T, pw, ph) => {
+    g.textAlign = 'right';
+    [0, 128, 255].forEach(v => g.fillText(v, L - 5, T + ph - ph * v / 255 + 4));
+    items.forEach(([col, f, w, dash]) => {
+      g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash); g.beginPath();
+      for (let r = 0; r < 256; r++) {
+        const y = T + ph - ph * Math.min(255, Math.max(0, f(r))) / 255, x = L + pw * r / 255;
+        r ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.stroke();
+    });
+    g.setLineDash([]);
+  });
+}
+
+function extras() {
+  const put = (cv, im) => { cv.width = im.width; cv.height = im.height; cv.getContext('2d').putImageData(im, 0, 0); };
+  put($('m0'), src);
+  [20, 35, 60].forEach((c, i) => put($('m' + (i + 1)), logImage(c)));
+
+  // Log rồi log ngược trên ảnh xám
+  const grayOf = im => {
+    const d = im.data, o = new ImageData(im.width, im.height);
+    for (let i = 0; i < d.length; i += 4) {
+      o.data[i] = o.data[i + 1] = o.data[i + 2] = Math.round(.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]);
+      o.data[i + 3] = 255;
+    }
+    return o;
+  };
+  let vmax = 0;
+  for (let i = 0; i < src.data.length; i += 4) vmax = Math.max(vmax, src.data[i], src.data[i + 1], src.data[i + 2]);
+  const fw = grayOf(logImage(255 / Math.log(1 + Math.max(vmax, 1))));
+  const ci = 255 / Math.log(256), iv = new ImageData(fw.width, fw.height);
+  for (let i = 0; i < fw.data.length; i += 4) {
+    iv.data[i] = iv.data[i + 1] = iv.data[i + 2] = Math.floor(Math.min(255, Math.expm1(fw.data[i] / ci)));
+    iv.data[i + 3] = 255;
+  }
+  put($('i0'), grayOf(src)); put($('i1'), fw); put($('i2'), iv);
+  spectrum();
+}
+
+// Sự kiện
+$('file').addEventListener('change', e => { if (e.target.files[0]) openFile(e.target.files[0]); });
+$('demo').addEventListener('click', () => setImage(sample(), true));
+document.querySelectorAll('input[name=m]').forEach(r => r.addEventListener('change', run));
+$('auto').addEventListener('change', () => { $('c').disabled = $('auto').checked; run(); });
+$('c').addEventListener('input', run);
+$('save').addEventListener('click', () => {
+  B.toBlob(b => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = 'ket_qua_log.png'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+});
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+addEventListener('resize', draw);
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', draw);
+
+setImage(sample(), true);
+</script>
+</body>
+</html>
